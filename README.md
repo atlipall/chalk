@@ -27,7 +27,7 @@ Any static host (GitHub Pages, Netlify, Vercel) can serve it as is.
 | Around the Clock | 1 to 20 in order, then the bull; any multiplier counts as a hit |
 | Halve-It | Start at 40; targets 20, 16, double 7, 14, 18, triple 10, bull; no hit in a turn halves the score |
 | Shanghai | 7 or 20 rounds, round N aims at N for number × multiplier; single, double and triple of the target in one turn wins outright, otherwise highest score |
-| Killer | Each player throws for a free number 1 to 20; 3 or 5 lives; hit your own double to become a killer; a killer's hits on other doubles take a life, on their own double cost one; last player standing wins (two or more players) |
+| Killer | Each player throws for a free number 1 to 20; 3 or 5 lives; last player standing wins (two or more players). **Doubles only**: hit your own double to become a killer; a killer's hits on other doubles take a life, on their own double cost one. **Any hit**: 3 marks on your own number (single 1, double 2, treble 3) make you a killer; a killer's hits take lives by ring (1, 2 or 3), on their own number too |
 
 ## How it works
 

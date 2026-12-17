@@ -301,6 +301,7 @@ function endAfterRound(s, lastRound) {
 const killerPicking = s => s.p.some(p => !p.num);
 const killerFree = s => Array.from({ length: 20 }, (_, i) => i + 1).filter(n => !s.p.some(o => o.num === n));
 const killerTargets = (s, p) => s.p.filter(o => o !== p && o.lives > 0);
+const killerAnyHit = s => s.setup.opts.hits === "any";
 
 /* Checkout advice. Every route that finishes is scored and the cheapest wins:
    fewest darts first, then easy setup darts (a single beats a big treble beats a
@@ -596,16 +597,19 @@ const GAMES = {
   },
   killer: {
     title: "Killer",
-    blurb: "Throw for a number, hit its double to become a killer, then take everyone else's lives.",
+    blurb: "Throw for a number, hit your own to become a killer, then take everyone else's lives.",
     rules: `
       <p>Every player has a number and 3 or 5 lives. Become a killer, then take everyone else's lives. The last player with lives left wins. Killer needs at least two players.</p>
       <h3>Your number</h3>
       <p>At the start, each player throws for a number, traditionally with their other hand. The first dart that lands on a number from 1 to 20 that nobody else has becomes yours. A miss, the bull or a taken number means throw again.</p>
       <h3>Becoming a killer</h3>
-      <p>Hit the <b>double of your own number</b>. Until then, hits on other players' numbers do nothing.</p>
+      <ul><li><b>Doubles only</b> (the traditional rule): hit the <b>double of your own number</b>.</li>
+        <li><b>Any hit</b>: get <b>3 marks on your own number</b>, as when closing a number in Cricket. A single is one mark, a double two and a treble three. Marks over 3 on the dart that makes you a killer cost nothing.</li></ul>
+      <p>Until you are a killer, hits on other players' numbers do nothing.</p>
       <h3>Killing</h3>
-      <ul><li>As a killer, each double of an opponent's number takes one of their lives.</li>
-        <li>Careful: a killer who hits their own double loses a life, even on the dart right after becoming a killer.</li>
+      <ul><li><b>Doubles only</b>: each double of an opponent's number takes one of their lives.</li>
+        <li><b>Any hit</b>: any hit on an opponent's number takes lives by its ring: one for a single, two for a double, three for a treble.</li>
+        <li>Careful: a killer who hits their own number (its double, in Doubles only) loses lives the same way, even on the dart right after becoming a killer.</li>
         <li>Players with no lives left are out and are skipped.</li></ul>`,
     // Rows of lives: one full, one half gone, one down to its last (yellow).
     art: () => [6, 3, 1].map((left, j) => Array.from({ length: 6 }, (_, i) => {
@@ -613,10 +617,14 @@ const GAMES = {
       return i < left ? `<circle cx="${cx}" cy="${cy}" r="10" fill="${j === 2 ? ART.yellow : ART.red}"/>`
         : `<circle cx="${cx}" cy="${cy}" r="9" fill="none" stroke="${ART.cream}" stroke-width="2.5" opacity=".35"/>`;
     }).join("")).join(""),
-    name: o => "Killer · " + o.lives + " lives",
-    options: [{ key: "lives", label: "Lives", def: 3, choices: [[3, "3 lives"], [5, "5 lives"]] }],
+    name: o => "Killer · " + o.lives + " lives" + (o.hits === "any" ? " · any hit" : ""),
+    options: [
+      { key: "lives", label: "Lives", def: 3, choices: [[3, "3 lives"], [5, "5 lives"]] },
+      { key: "hits", label: "Hits", def: "double", choices: [["double", "Doubles only"], ["any", "Any hit"]] }
+    ],
     minPlayers: 2,
-    player: o => ({ num: 0, lives: o.lives, killer: false }),
+    // marks: progress towards becoming a killer in Any hit mode.
+    player: o => ({ num: 0, lives: o.lives, killer: false, marks: 0 }),
     skip: (s, p) => killerPicking(s) ? !!p.num : p.lives === 0,
     roundLabel: s => killerPicking(s) ? "Picking numbers" : "",
     out: p => p.lives === 0,
@@ -628,12 +636,17 @@ const GAMES = {
         if (!killerPicking(s)) { s.lead = (s.cur + 1) % s.p.length; s.round = 0; }
         return true;
       }
-      if (d.m !== 2) return false;
+      const any = killerAnyHit(s);
+      if (!any && d.m !== 2) return false;
       const t = s.p.find(o => o.num === d.n && o.lives > 0);
       if (!t) return false;
-      if (t === p && !p.killer) { p.killer = true; return false; }
-      if (t === p) { p.lives--; s.note = "Hit own double"; }
-      else if (p.killer) t.lives--;
+      if (t === p && !p.killer) {
+        if (any) { p.marks = Math.min(3, p.marks + d.m); if (p.marks < 3) return false; }
+        p.killer = true; return false;
+      }
+      const lost = any ? d.m : 1;
+      if (t === p) { p.lives = Math.max(0, p.lives - lost); s.note = any ? "Hit own number" : "Hit own double"; }
+      else if (p.killer) t.lives = Math.max(0, t.lives - lost);
       else return false;
       const alive = s.p.filter(o => o.lives > 0);
       if (alive.length === 1) { s.over = true; s.winners = [s.p.indexOf(alive[0])]; }
@@ -643,28 +656,35 @@ const GAMES = {
       const p = s.p[s.cur];
       if (killerPicking(s)) { const free = killerFree(s); return n => free.includes(n); }
       const nums = p.killer ? killerTargets(s, p).map(o => o.num) : [p.num];
-      return (n, m) => nums.includes(n) && (m === undefined || m === 2);
+      const any = killerAnyHit(s);
+      return (n, m) => nums.includes(n) && (any || m === undefined || m === 2);
     },
     hint(s) {
       const p = s.p[s.cur];
       if (killerPicking(s)) return "Throw for your number (any free 1 to 20, use your other hand)";
-      const dbl = n => dartLabel({ n, m: 2 });
-      if (!p.killer) return "Hit <b>" + dbl(p.num) + "</b> to become a killer";
-      return "Killer: take lives with <b>" + killerTargets(s, p).map(o => dbl(o.num)).join(" &nbsp;") + "</b>. Your own " + dbl(p.num) + " costs you a life.";
+      const any = killerAnyHit(s), lbl = any ? n => n : n => dartLabel({ n, m: 2 });
+      if (!p.killer) return "Hit <b>" + lbl(p.num) + "</b> to become a killer" + (any ? ": " + p.marks + " of 3 marks (a double is 2, a treble 3)" : "");
+      const targets = killerTargets(s, p).map(o => lbl(o.num)).join(" &nbsp;");
+      if (any) return "Killer: take lives with <b>" + targets + "</b> (a double takes 2, a treble 3). Hitting your own " + p.num + " costs you lives.";
+      return "Killer: take lives with <b>" + targets + "</b>. Your own " + lbl(p.num) + " costs you a life.";
     },
-    // A free number while picking, then its own double, then the opponent with the fewest lives.
+    /* A free number while picking, then its own number, then the opponent with the fewest lives. With Any hit
+       it attacks the treble. For its own marks only Hard aims at the treble: Easy and Medium hit the fat single far more often. */
     aim(s) {
-      const p = s.p[s.cur];
+      const p = s.p[s.cur], any = killerAnyHit(s);
       if (killerPicking(s)) return { n: killerFree(s).at(-1), m: 1 };
-      if (!p.killer) return { n: p.num, m: 2 };
+      if (!p.killer && !any) return { n: p.num, m: 2 };
+      if (!p.killer) return { n: p.num, m: s.setup.bot === "hard" ? 3 : 1 };
       const t = killerTargets(s, p).reduce((a, o) => o.lives < a.lives ? o : a);
-      return { n: t.num, m: 2 };
+      return { n: t.num, m: any ? 3 : 2 };
     },
     big: p => p.num || "?",
     sub(p, s) {
       if (!p.num) return "no number yet";
       if (p.lives === 0) return "out";
-      return p.lives + (p.lives === 1 ? " life" : " lives") + (p.killer ? " · killer" : "");
+      const lives = p.lives + (p.lives === 1 ? " life" : " lives");
+      if (p.killer) return lives + " · killer";
+      return killerAnyHit(s) ? lives + " · " + p.marks + " of 3 marks" : lives;
     }
   }
 };
